@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>On-Chain Calldata Sites</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&display=swap');
+        .code-font { font-family: 'Fira Code', monospace; }
+        .glass { background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        iframe { background: white; border-radius: 8px; }
+    </style>
+</head>
+<body class="bg-[#0a0a0b] text-slate-200 min-h-screen">
+
+    <nav class="border-b border-white/10 p-4 sticky top-0 bg-[#0a0a0b]/80 backdrop-blur-md z-50">
+        <div class="max-w-6xl mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
+                🚀 On-Chain Sites
+            </h1>
+            <button id="connectBtn" onclick="connect()" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-full font-medium transition-all shadow-lg shadow-blue-500/20">
+                Conectar Carteira
+            </button>
+        </div>
+    </nav>
+
+    <main class="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-2 gap-8">
+        
+        <!-- Painel de Publicação -->
+        <section class="space-y-6">
+            <div class="glass p-6 rounded-2xl">
+                <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                    <span class="text-blue-400">01.</span> Configuração
+                </h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs uppercase tracking-wider text-slate-400 mb-1">Endereço do Contrato</label>
+                        <input id="contractAddr" type="text" placeholder="0x..." 
+                               class="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-sm focus:outline-none focus:border-blue-500 transition-colors code-font">
+                    </div>
+                    <div id="walletInfo" class="hidden text-sm bg-emerald-500/10 text-emerald-400 p-3 rounded-lg border border-emerald-500/20">
+                        Conectado: <span id="accountDisplay" class="code-font"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass p-6 rounded-2xl">
+                <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                    <span class="text-blue-400">02.</span> Editor de Conteúdo
+                </h2>
+                <textarea id="siteCode" class="w-full h-64 bg-black/40 border border-white/10 rounded-xl p-4 text-sm code-font focus:outline-none focus:border-blue-500 resize-none" spellcheck="false">
+<!DOCTYPE html>
+<html>
+  <head>
+    <style>
+      body { font-family: sans-serif; background: #121212; color: #00ff88; text-align: center; padding: 50px; }
+      .card { border: 2px solid #00ff88; padding: 20px; border-radius: 15px; display: inline-block; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Olá da Blockchain! ⛓️</h1>
+      <p>Este site vive inteiramente no Calldata.</p>
+    </div>
+  </body>
+</html></textarea>
+                <button id="publishBtn" onclick="publish()" disabled class="w-full mt-4 bg-white text-black font-bold py-3 rounded-xl hover:bg-slate-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                    Publicar On-Chain
+                </button>
+            </div>
+        </section>
+
+        <!-- Feed de Sites -->
+        <section class="space-y-6">
+            <div class="flex justify-between items-end">
+                <h2 class="text-lg font-semibold flex items-center gap-2">
+                    <span class="text-emerald-400">📡</span> Explorador de Sites
+                </h2>
+                <button onclick="loadSites()" class="text-xs text-blue-400 hover:underline">Atualizar</button>
+            </div>
+            
+            <div id="sitesList" class="space-y-8">
+                <!-- Sites serão injetados aqui -->
+                <div class="text-center py-20 text-slate-500 italic">
+                    Conecte sua carteira e defina o contrato para visualizar os sites.
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Modal de Status Customizado -->
+    <div id="statusModal" class="fixed inset-0 bg-black/80 hidden flex items-center justify-center z-[100] p-4">
+        <div class="bg-[#1a1a1c] border border-white/10 p-8 rounded-3xl max-w-sm w-full text-center">
+            <div id="statusIcon" class="text-4xl mb-4">⏳</div>
+            <p id="statusText" class="text-lg font-medium"></p>
+            <button onclick="closeModal()" class="mt-6 text-sm text-slate-400 hover:text-white">Fechar</button>
+        </div>
+    </div>
+
+    <script>
+        let provider, signer, account;
+        
+        const abi = [
+            "event SitePublished(address indexed owner, bytes data)",
+            "function publish(bytes siteData) public"
+        ];
+
+        async function connect() {
+            if (!window.ethereum) {
+                showStatus("MetaMask não encontrada!", "❌");
+                return;
+            }
+
+            try {
+                provider = new ethers.BrowserProvider(window.ethereum);
+                const accounts = await provider.send("eth_requestAccounts", []);
+                signer = await provider.getSigner();
+                account = accounts[0];
+
+                document.getElementById("connectBtn").innerText = "Conectado";
+                document.getElementById("walletInfo").classList.remove("hidden");
+                document.getElementById("accountDisplay").innerText = account.slice(0,6) + "..." + account.slice(-4);
+                document.getElementById("publishBtn").disabled = false;
+                
+                loadSites();
+            } catch (err) {
+                console.error(err);
+                showStatus("Erro ao conectar", "❌");
+            }
+        }
+
+        async function publish() {
+            const contractAddress = document.getElementById("contractAddr").value;
+            if (!ethers.isAddress(contractAddress)) {
+                showStatus("Endereço de contrato inválido!", "⚠️");
+                return;
+            }
+
+            const code = document.getElementById("siteCode").value;
+            const contract = new ethers.Contract(contractAddress, abi, signer);
+
+            try {
+                showStatus("Aguardando confirmação...", "📨");
+                const dataHex = ethers.hexlify(ethers.toUtf8Bytes(code));
+                
+                const tx = await contract.publish(dataHex);
+                showStatus("Transação enviada! Aguardando bloco...", "⛓️");
+                
+                await tx.wait();
+                showStatus("Site publicado com sucesso!", "🚀");
+                loadSites();
+            } catch (err) {
+                console.error(err);
+                showStatus(err.reason || "Erro na transação", "❌");
+            }
+        }
+
+        async function loadSites() {
+            const contractAddress = document.getElementById("contractAddr").value;
+            if (!ethers.isAddress(contractAddress) || !provider) return;
+
+            const container = document.getElementById("sitesList");
+            container.innerHTML = '<div class="text-center py-10">Carregando dados da chain...</div>';
+
+            try {
+                const contract = new ethers.Contract(contractAddress, abi, provider);
+                // Filtra eventos (últimos 1000 blocos para performance ou mude conforme necessidade)
+                const filter = contract.filters.SitePublished();
+                const events = await contract.queryFilter(filter, -5000);
+
+                container.innerHTML = "";
+
+                if (events.length === 0) {
+                    container.innerHTML = '<div class="text-center py-10 text-slate-500">Nenhum site encontrado neste contrato.</div>';
+                    return;
+                }
+
+                events.reverse().forEach(event => {
+                    const data = event.args.data;
+                    let htmlContent = "";
+                    
+                    try {
+                        htmlContent = ethers.toUtf8String(data);
+                    } catch (e) {
+                        htmlContent = "<h1>Erro ao decodificar UTF-8</h1>";
+                    }
+
+                    const div = document.createElement("div");
+                    div.className = "glass p-4 rounded-2xl space-y-3";
+                    div.innerHTML = `
+                        <div class="flex justify-between items-center px-2">
+                            <span class="text-xs font-mono text-slate-500">Dono: ${event.args.owner}</span>
+                            <span class="text-[10px] bg-white/5 px-2 py-1 rounded border border-white/5 uppercase">Tx: ${event.transactionHash.slice(0,10)}...</span>
+                        </div>
+                        <iframe class="w-full h-64 border-none shadow-inner" sandbox="allow-scripts"></iframe>
+                    `;
+                    
+                    const iframe = div.querySelector("iframe");
+                    iframe.srcdoc = htmlContent;
+                    container.appendChild(div);
+                });
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="text-red-400 text-sm p-4 bg-red-400/10 rounded-lg">Erro ao carregar sites: ${err.message}</div>`;
+            }
+        }
+
+        function showStatus(text, icon) {
+            const modal = document.getElementById("statusModal");
+            document.getElementById("statusText").innerText = text;
+            document.getElementById("statusIcon").innerText = icon;
+            modal.classList.remove("hidden");
+        }
+
+        function closeModal() {
+            document.getElementById("statusModal").classList.add("hidden");
+        }
+    </script>
+</body>
+</html>
